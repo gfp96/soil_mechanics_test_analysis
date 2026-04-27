@@ -6,6 +6,7 @@ Created on Thu Oct 14 14:41:16 2021
 """
 
 # File containing soil class and sub classes for different soils
+from altair import value
 import numpy as np
 # ---------------------------- Soil Class---------------------------------------
 
@@ -52,6 +53,7 @@ class Soil:
     #error margins
     err_e = -1 #error on e 
     err_rhod = -1 #error on rhod
+    err_rhos = 25.0 # estimate error on rhos (kg/m³)
     err_n = -1 # error on n
 
     def Get_e0(s):  # get initial void index #checked
@@ -62,14 +64,59 @@ class Soil:
     def Get_n(s, e):  # get porosity from void index #checked
         """get porosity from void index"""
         return e/(1+e)
-
-    def Get_e(s, n):  # get void index from porosity #checked
-        """get void index from porosity"""
-        return n/(1-n)
     
+    def Get_n_from_rhod(s, rhod, calculate_ci=False, rhodci=[0,0], rhosci=[0,0]):  # get porosity from dry density and specific mass of grains #checked
+        """get porosity from dry density and specific mass of grains"""
+        n = 1-rhod/s.rhos
+        if calculate_ci==False:
+            return n
+        else:
+            combs = np.zeros((2**2, 2), dtype = float)
+            counter = 0
+            for rhodval in rhodci:
+                for rhosval in rhosci:
+                    combs[counter, 0] = rhodval
+                    combs[counter, 1] = rhosval
+                    counter+=1
+            calc = 1-combs[:, 0]/combs[:,1]
+            mini = np.nanmin(calc, axis = 0)
+            maxi = np.nanmax(calc, axis = 0)
+            return n, (maxi-mini)/2, mini, maxi
+
+    def Get_e_from_n(s, n, calculate_ci=False):  # get void index from porosity #checked
+        """get void index from porosity"""
+        e = n/(1-n)
+        if calculate_ci == False:
+            return e
+        else:
+            # Calculate confidence interval for e
+            mini = (n-s.err_n)/(1-(n-s.err_n))
+            maxi = (n+s.err_n)/(1-(n+s.err_n))
+            return e, (maxi-mini)/2, mini, maxi
+
     def Get_Id(s, e):  # get void index from porosity #checked
         """get density index from void ratio"""
         return (s.emax-e)/(s.emax-s.emin)
+
+    def Get_Sw_from_thetaw(s, thetaw, calculate_ci=False, thetawci=[0,0]):
+        """get saturation ratio from volumetric water content and porosity"""
+        Sw = thetaw/s.n # compute degree of water saturation from volumetric water content and porosity
+        if calculate_ci == False:
+            return Sw
+        else:
+            # Calculate confidence interval for saturation
+            nci = [s.n-s.err_n, s.n+s.err_n] # calculate nci from n and err_n defined in soil class instance
+            combs = np.zeros((2**2, 2), dtype=float)
+            counter = 0
+            for thetawval in thetawci:
+                for nval in nci:
+                    combs[counter, 0] = thetawval
+                    combs[counter, 1] = nval
+                    counter += 1
+            calc = combs[:, 0]/combs[:, 1]
+            mini = np.nanmin(calc, axis=0)
+            maxi = np.nanmax(calc, axis=0)
+            return Sw, (maxi-mini)/2, mini, maxi
 
     def Get_Ku(s, Cf, Cs, Ck, n, calculate_ci=False, Cfci=[0,0], Ckci=[0,0], nci=[0,0]):  # checked
         """
@@ -511,6 +558,66 @@ class Soil:
             mini = np.nanmin(values, axis = 0)
             maxi = np.nanmax(values, axis = 0)
             return value, mini, maxi
+
+# ---------------------------- Clay class---------------------------------------
+class Clay(Soil):
+    """Class for clays"""
+    def __Init__(s, name):
+        super().__init__(name)
+        Soil.__Init__(s, name)
+
+    Id = 0.0  # density index
+    emax = 0.0  # Max1void index
+    emin = 0.0  # Min void index
+    e0 = 0.0
+    Ks = 3.6e10 #bulk modulus grains
+    e = -1
+    n0 = -1
+    n = -1
+    Cu = 0.0 #granular soi uniformity
+    D50 = -1 #median grain size
+    rhos = 2.65e3  # specific mass of the grains [kg/m3]
+    poisson = -1.0  # poisson coefficient
+    G0 = 0.0  # small strain modulus
+    rhod = 0.0  # Dry mass density
+    rho = 0.0 #Real mass density
+    data_origin = "N/A"  # unknown origin of the data
+    #error margins
+    err_e = -1 #error on e 
+    err_rhod = -1 #error on rhod
+    err_rhos = 25.0 # estimate error on rhos (kg/m³)
+    err_n = -1 # error on n
+
+
+# ---------------------------- Volcanic Tenerife Clay class---------------------------------------
+class Tenerife_volcanic_clay(Clay):
+    """Class for Tenerife volcanic clays"""
+    def __Init__(s, name):
+        super().__init__(name)
+        Clay.__Init__(s, name)
+
+    Id = 0.0  # density index
+    emax = 0.0  # Max1void index
+    emin = 0.0  # Min void index
+    e0 = 0.0
+    Ks = 3.6e10 #bulk modulus grains
+    e = -1
+    n0 = -1
+    n = -1
+    Cu = 0.0 #granular soi uniformity
+    D50 = -1 #median grain size
+    rhos = 2.65e3  # specific mass of the grains [kg/m3]
+    poisson = -1.0  # poisson coefficient
+    G0 = 0.0  # small strain modulus
+    rhod = 0.0  # Dry mass density
+    rho = 0.0 #Real mass density
+    data_origin = "N/A"  # unknown origin of the data
+    #error margins
+    err_e = -1 #error on e 
+    err_rhod = -1 #error on rhod
+    err_n = -1 # error on n
+
+
 
 # ---------------------------- Sand class---------------------------------------
 class Sand(Soil):

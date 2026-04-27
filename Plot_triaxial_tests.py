@@ -4,10 +4,9 @@ from pathlib import Path
 import argparse
 import pandas as pd
 import numpy as np
-import matplotlib
-matplotlib.use("Agg")
+import matplotlib as mpl
 from matplotlib import pyplot as plt
-sys.path.append("C:\\Users\\gfloo\\OneDrive - UCL\\Documents\\99_Ressources\\Old_python_scripts\\python_scripts")  
+sys.path.append("03_lab_management\Python_soil_analysis\Functions")  
 from General_functions import Update_df, Ensure_dir
 from graph_parameters import Set_graph_params, linestyles, markers
 
@@ -29,7 +28,7 @@ def normalize_column_name(name: str) -> str:
 
 def find_header_line(lines):
     for idx, line in enumerate(lines):
-        if 'Date/heure' in line and 'Pression (kPa)' in line:
+        if 'Date/heure' in line or 'Pression (kPa)' in line or "Temps_Ecoule (s)" in line:
             return idx, line
     raise ValueError('Could not find the header line in the .res file.')
 
@@ -94,15 +93,38 @@ def select_column(df: pd.DataFrame, candidates):
     return None
 
 
-def save_line_plot(df: pd.DataFrame, x_col: str, y_col: str, title: str, xlabel: str, ylabel: str, output_path: Path, savename: str, filetype: str = 'png', secondary_y_col: str = None, secondary_ylabel: str = None):
+def save_line_plot(df: pd.DataFrame, 
+                   x_col: str,
+                   y_col: str,
+                   title: str,
+                   xlabel: str,
+                   ylabel: str,
+                   output_path: Path,
+                   savename: str,
+                   filetype: str = 'png',
+                   secondary_y_col: str = None,
+                   secondary_ylabel: str = None,
+                   averaged: bool = False,
+                   average_window: int = 10,
+                   font = "Times New Roman",
+                   figsize = (10, 6)):
     if x_col is None or y_col not in df.columns:
         return
 
     x = df[x_col] if x_col in df.columns else df.index
     y = df[y_col]
 
-    plt.figure(figsize=(10, 6))
-    plt.plot(x, y, marker='o', linestyle='-', label=y_col)
+    # Average data if requested
+    if averaged:
+        y = y.rolling(window=average_window, min_periods=1,).mean()
+
+    # Setup plot
+    #PLot figure
+    Set_graph_params()
+    mpl.rc('font',family=font)
+
+    plt.figure(figsize=figsize)
+    plt.plot(x[::average_window], y[::average_window], marker='o', linestyle='-', label=y_col)
     plt.xlabel(xlabel)
     plt.ylabel(ylabel)
     plt.title(title)
@@ -111,7 +133,7 @@ def save_line_plot(df: pd.DataFrame, x_col: str, y_col: str, title: str, xlabel:
     if secondary_y_col and secondary_y_col in df.columns:
         ax1 = plt.gca()
         ax2 = ax1.twinx()
-        ax2.plot(x, df[secondary_y_col], marker='s', linestyle='--', color='tab:red', label=secondary_y_col)
+        ax2.plot(x[::average_window], df[secondary_y_col][::average_window], marker='s', linestyle='--', color='tab:red', label=secondary_y_col)
         ax2.set_ylabel(secondary_ylabel or secondary_y_col)
         lines, labels = ax1.get_legend_handles_labels()
         lines2, labels2 = ax2.get_legend_handles_labels()
@@ -126,7 +148,7 @@ def save_line_plot(df: pd.DataFrame, x_col: str, y_col: str, title: str, xlabel:
     print(f'Saved plot: {output_file}')
 
 
-def plot_test_results(df: pd.DataFrame, output_dir: str, base_name: str, filetype: str = 'png'):
+def plot_test_results(df: pd.DataFrame, output_dir: str, base_name: str, filetype: str = 'png', averaged: bool = False, average_window: int = 10):
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
@@ -135,8 +157,8 @@ def plot_test_results(df: pd.DataFrame, output_dir: str, base_name: str, filetyp
 
     plot_pairs = [
         (['deplacement_mm'], ['volume']),
-        (['effort_vertical_1_kn'], ['pression_kpa']),
-        (['pression_laterale_1_mpa'], []),
+        (['effort_vertical_kn'], ['pression_kpa']),
+        (['pression_laterale_kpa'], []),
         (['tension_alim_v'], [])
     ]
 
@@ -152,10 +174,10 @@ def plot_test_results(df: pd.DataFrame, output_dir: str, base_name: str, filetyp
             title = f'{base_name} - {y_col.replace("_", " ").title()}'
             ylabel = y_col.replace('_', ' ').title()
             secondary_ylabel = secondary_col.replace('_', ' ').title() if secondary_col else None
-            save_line_plot(df, x_col, y_col, title, x_label, ylabel, output_path, savename=f'{base_name}_{y_col}', filetype=filetype, secondary_y_col=secondary_col, secondary_ylabel=secondary_ylabel)
+            save_line_plot(df, x_col, y_col, title, x_label, ylabel, output_path, savename=f'{base_name}_{y_col}', filetype=filetype, secondary_y_col=secondary_col, secondary_ylabel=secondary_ylabel, averaged=averaged, average_window=average_window)
 
-    if 'pression_kpa' not in df.columns and 'pression_laterale_1_mpa' in df.columns:
-        save_line_plot(df, x_col, 'pression_laterale_1_mpa', f'{base_name} - Lateral Pressure', x_label, 'Lateral Pressure (MPa)', output_path, savename=f'{base_name}_pression_laterale_1_mpa', filetype=filetype, secondary_y_col=None, secondary_ylabel=None)
+    if 'pression_kpa' not in df.columns and 'pression_laterale_kpa' in df.columns:
+        save_line_plot(df, x_col, 'pression_laterale_kpa', f'{base_name} - Lateral Pressure', x_label, 'Lateral Pressure (kPa)', output_path, savename=f'{base_name}_pression_laterale_1_kpa', filetype=filetype, secondary_y_col=None, secondary_ylabel=None, averaged=averaged, average_window=average_window)
 
 
 def prompt_for_paths():
@@ -164,51 +186,67 @@ def prompt_for_paths():
     return res_file, output_dir
 
 
-def plot_triaxial_results(overview_address: str = None, output_dir: str = None, filetype: str = 'png'):
+def plot_triaxial_results(ovv: pd.DataFrame, folder_files: str, output_dir: str = None, filetype: str = 'png', averaged: bool = False, average_window: int = 10):
     # get database from overview
-    ovv = pd.read_excel(overview_address)
-    for i, specimen in enumerate(ovv.Specimen):
-        res_file = os.path.join(folder_files, ovv.filename.iloc[i])
-        parser = argparse.ArgumentParser(description='Plot soil triaxial test results from a .res file.')
-        parser.add_argument('--res-file', help='Path to the .res file containing the data.')
-        parser.add_argument('--output-dir', help='Directory where plots will be saved.')
-        args, _ = parser.parse_known_args()
+    # ovv = pd.read_excel(overview_address)
+    for i, specimen in enumerate(ovv.SampleID):
+        # Check that test indicated as valid in ovv
+        if ovv.Valid.iloc[i]:
+            res_file = os.path.join(folder_files, ovv.Filename.iloc[i])
+            parser = argparse.ArgumentParser(description='Plot soil triaxial test results from a .res file.')
+            parser.add_argument('--res-file', help='Path to the .res file containing the data.')
+            parser.add_argument('--output-dir', help='Directory where plots will be saved.')
+            args, _ = parser.parse_known_args()
 
-        res_file = res_file or args.res_file
-        output_dir = output_dir or args.output_dir
+            res_file = res_file or args.res_file
+            output_dir = output_dir or args.output_dir
 
-        if not res_file or not output_dir:
-            res_file, output_dir = prompt_for_paths()
+            if not res_file or not output_dir:
+                res_file, output_dir = prompt_for_paths()
 
-        df = read_res_file(res_file)
-        plot_test_results(df, output_dir, specimen)
+            df = read_res_file(res_file)
 
-        # Plot figures specific to triaxial tests
-        # q - p plot
-        if 'effort_vertical_1_kn' in df.columns and 'pression_kpa' in df.columns:
-            Update_df(df, "q_kpa", np.array((df["effort_vertical_1_kn"]-df["effort_vertical_1_kn"].iloc[0])/ovv.Surface.iloc[i], dtype=float), 2)  # 
-            Update_df(df, "sigv_kpa", np.array(df["q_kpa"]+df["pression_kpa"], dtype=float), 2)  # 
-            Update_df(df, "peff_kpa", np.array((2*df["pression_kpa"]+df["sigv_kpa"])/3, dtype=float), 2)  # 
-            # Check if internal or external sensor -> TODO
-            save_line_plot(df, 'peff_kpa', 'q_kpa', f'{specimen}-q_p', 'Mean pressure (kPa)', 'Deviatoric stress (kPa)', Path(output_dir), savename=f'{specimen}_q_p', filetype=filetype, secondary_y_col=None, secondary_ylabel=None)
-        # q - axial strain plot
-        if 'deplacement_mm' in df.columns and 'effort_vertical_1_kn' in df.columns:
-            if np.isnan(ovv.H_m.iloc[i])==False: # can compute axial strain
-                Update_df(df, 'eps_axial', np.array(df['deplacement_mm']/1e3/ ovv.H_m.iloc[i], dtype=float), 2)
-                save_line_plot(df, 'eps_axial', 'q_kpa', f'{specimen}-q_axial_strain', 'Axial Strain [-]', 'Deviatoric stress (kPa)', Path(output_dir), savename=f'{specimen}_q_axial_strain', filetype=filetype)
+            # check if problem with column names
+            # Check vertical force
+            if "effort_vertical_1_kn" in df.columns and "effort_vertical_kn" not in df.columns:
+                df.rename(columns={"effort_vertical_1_kn": "effort_vertical_kn"}, inplace=True)
+            # Check lateral pressure
+            if "pression_laterale_1_mpa" in df.columns:
+                df.rename(columns={"pression_laterale_1_mpa": "pression_laterale_kpa"}, inplace=True)
+                df["pression_laterale_kpa"] = df["pression_laterale_kpa"]*1e3 # Convert lateral pressure to kPa
+            elif "pression_laterale_mpa" in df.columns:
+                df.rename(columns={"pression_laterale_mpa": "pression_laterale_kpa"}, inplace=True)
+                df["pression_laterale_kpa"] = df["pression_laterale_kpa"]*1e3 # Convert lateral pressure to kPa
+            else:
+                print(f"No lateral pressure column found in {res_file}")
+                            
+            plot_test_results(df, output_dir, specimen, filetype=filetype, averaged=averaged, average_window=average_window)
+
+            # Plot figures specific to triaxial tests
+            # q - p plot
+            if 'effort_vertical_kn' in df.columns and 'pression_laterale_kpa' in df.columns:
+                Update_df(df, "q_kpa", np.array((df["effort_vertical_kn"]-df["effort_vertical_kn"].iloc[0])/ovv.S0_mm2.iloc[i]/1e6, dtype=float), 2)  # 
+                Update_df(df, "sigv_kpa", np.array(df["q_kpa"]+df["pression_laterale_kpa"], dtype=float), 2)  # 
+                Update_df(df, "peff_kpa", np.array((2*df["pression_laterale_kpa"]+df["sigv_kpa"])/3, dtype=float), 2)  # 
+                # Check if internal or external sensor -> TODO
+                save_line_plot(df, 'peff_kpa', 'q_kpa', f'{specimen}-q_p', 'Mean pressure (kPa)', 'Deviatoric stress (kPa)', Path(output_dir), savename=f'{specimen}_q_p', filetype=filetype, secondary_y_col=None, secondary_ylabel=None, averaged=averaged, average_window=average_window)
+            # q - axial strain plot
+            if 'deplacement_mm' in df.columns and 'effort_vertical_kn' in df.columns:
+                if np.isnan(ovv.H0_mm.iloc[i])==False: # can compute axial strain
+                    Update_df(df, 'eps_axial', np.array(df['deplacement_mm']/ ovv.H0_mm.iloc[i], dtype=float), 2)
+                    save_line_plot(df, 'eps_axial', 'q_kpa', f'{specimen}-q_axial_strain', 'Axial Strain [-]', 'Deviatoric stress (kPa)', Path(output_dir), savename=f'{specimen}_q_axial_strain', filetype=filetype, averaged=averaged, average_window=average_window)
+        else:
+            print(f'Specimen {specimen} is not valid according to the overview - skipping')
 
 
 
-# if __name__ == '__main__':
-#     plot_triaxial_results()
 
-
-
-# Execute the script
-overview_address = "C:\\Users\\gfloo\\OneDrive - UCL\\Documents\\95_Memoires_master\\Foret_Felix\\triaxial_cell\\overview_triaxial.xlsx"
-folder_files = "C:\\Users\\gfloo\\OneDrive - UCL\\Documents\\95_Memoires_master\\Foret_Felix\\triaxial_cell"
-filename = "floodpage_NSS_e70_p100_1.res"
-folder_results = Ensure_dir("C:\\Users\\gfloo\\OneDrive - UCL\\Documents\\95_Memoires_master\\Foret_Felix\\triaxial_cell", "Results")
-plot_triaxial_results(overview_address= overview_address, output_dir=folder_results, filetype='png')
+# Execute the script locally
+# overview_address = "C:\\Users\\gfloo\\OneDrive - UCL\\Documents\\95_Memoires_master\\Foret_Felix\\triaxial_cell\\overview_triaxial.xlsx"
+# folder_files = "C:\\Users\\gfloo\\OneDrive - UCL\\Documents\\95_Memoires_master\\Foret_Felix\\triaxial_cell"
+# filename = "floodpage_NSS_e70_p100_1.res"
+# folder_results = Ensure_dir("C:\\Users\\gfloo\\OneDrive - UCL\\Documents\\95_Memoires_master\\Foret_Felix\\triaxial_cell", "Results")
+# ovv = pd.read_excel(overview_address)
+# plot_triaxial_results(ovv=ovv, output_dir=folder_results, filetype='png')
 
 
