@@ -4,6 +4,7 @@ from pathlib import Path
 import argparse
 import pandas as pd
 import numpy as np
+from io import StringIO
 import matplotlib as mpl
 from matplotlib import pyplot as plt
 from matplotlib.colors import LogNorm, PowerNorm
@@ -59,7 +60,7 @@ def read_res_file(res_path: str) -> pd.DataFrame:
     elif len(columns) < len(data_fields):
         columns += [f'column_{i}' for i in range(len(columns), len(data_fields))]
 
-    from io import StringIO
+    
     data_text = ''.join(lines[header_idx + 1:])
     df = pd.read_csv(
         StringIO(data_text),
@@ -188,21 +189,6 @@ def prompt_for_paths():
     output_dir = input('Enter the path to the folder where plots should be saved: ').strip()
     return res_file, output_dir
 
-
-def add_plot_to_fig(xs, ys, ax,
-                    cols_scheme,
-                    cmap=None,
-                    cmap_norm=None,
-                    cval = None,
-                    colour = None,
-                    linestyle = None,
-                    label=None,
-                    ):
-    """Adds a plot to an existing figure"""
-    if cols_scheme == "palette":
-        ax.plot(xs, ys, linestyle=linestyle, label=label, c = cval, cmap = cmap, norm = cmap_norm)
-    else:
-        ax.plot(xs, ys, linestyle=linestyle, label=label, color=colour)
     
 
 def plot_triaxial_results(ovv: pd.DataFrame, folder_files: str, 
@@ -214,7 +200,8 @@ def plot_triaxial_results(ovv: pd.DataFrame, folder_files: str,
                           average_window: int = 10, 
                           filename_root: str = "default",
                           colours_by: str = "SampleID",
-                          linestyles_by: str = "SampleId",):
+                          linestyles_by: str = "SampleId",
+                          plot_individual_plots: bool = True):
     # get database from overview
     # ovv = pd.read_excel(overview_address)
     # Build comparative plots for entire database
@@ -279,10 +266,12 @@ def plot_triaxial_results(ovv: pd.DataFrame, folder_files: str,
 
     # Go through database
     for i, specimen in enumerate(ovv.SampleID):
+
+        print(f"Plotting specimen {specimen} ({i+1}/{ovv.shape[0]})")
         
         # Check that test indicated as valid in ovv
-        if ovv.Valid.iloc[i]:
-            ovv_specimen = ovv[ovv.SampleID == specimen] # selection of df
+        if ovv.Plot.iloc[i]:
+            # ovv_specimen = ovv[ovv.SampleID == specimen] # selection of df
             res_file = os.path.join(folder_files, ovv.Filename.iloc[i])
             parser = argparse.ArgumentParser(description='Plot soil triaxial test results from a .res file.')
             parser.add_argument('--res-file', help='Path to the .res file containing the data.')
@@ -291,16 +280,14 @@ def plot_triaxial_results(ovv: pd.DataFrame, folder_files: str,
 
             res_file = res_file or args.res_file
             output_dir = output_dir or args.output_dir
+            if not res_file or not output_dir:
+                res_file, output_dir = prompt_for_paths()
+            df = read_res_file(res_file)
 
             if filename_root != "default":
                 base_name = f"{filename_root}_{specimen}" # use this root for naming files instead of sample id
             else:
                 base_name = specimen
-
-            if not res_file or not output_dir:
-                res_file, output_dir = prompt_for_paths()
-
-            df = read_res_file(res_file)
 
             # check if problem with column names
             # Check vertical force
@@ -315,8 +302,9 @@ def plot_triaxial_results(ovv: pd.DataFrame, folder_files: str,
                 df["pression_laterale_kpa"] = df["pression_laterale_kpa"]*1e3 # Convert lateral pressure to kPa
             else:
                 print(f"No lateral pressure column found in {res_file}")
-                            
-            plot_test_results(df, output_dir, base_name, filetype=filetype, averaged=averaged, average_window=average_window)
+            
+            if plot_individual_plots:
+                plot_test_results(df, output_dir, base_name, filetype=filetype, averaged=averaged, average_window=average_window)
 
             # Configure plotting conditions for all composed figures
             if cols_scheme == "list":
@@ -346,27 +334,27 @@ def plot_triaxial_results(ovv: pd.DataFrame, folder_files: str,
             # Plot figures specific to triaxial tests
             # q - p plot
             if 'effort_vertical_kn' in df.columns and 'pression_laterale_kpa' in df.columns:
-                Update_df(df, "q_kpa", np.array((df["effort_vertical_kn"]-df["effort_vertical_kn"].iloc[0])/ovv.S0_mm2.iloc[i]/1e6, dtype=float), 2)  # 
+                Update_df(df, "q_kpa", np.array((df["effort_vertical_kn"]-df["effort_vertical_kn"].iloc[0])/(ovv.S0_mm2.iloc[i]/1e6), dtype=float), 2)  # 
                 Update_df(df, "sigv_kpa", np.array(df["q_kpa"]+df["pression_laterale_kpa"], dtype=float), 2)  # 
                 Update_df(df, "peff_kpa", np.array((2*df["pression_laterale_kpa"]+df["sigv_kpa"])/3, dtype=float), 2)  # 
-                # Check if internal or external sensor -> TODO
-                save_line_plot(df, 'peff_kpa', 'q_kpa', f'{base_name}-q_p', 'Mean pressure [kPa]', 'Deviatoric stress [kPa]', Path(output_dir), savename=f'{base_name}_q_p', filetype=filetype, secondary_y_col=None, secondary_ylabel=None, averaged=averaged, average_window=average_window)
+                if plot_individual_plots: # plot individual q-p plot for each test
+                    save_line_plot(df, 'peff_kpa', 'q_kpa', f'{base_name}-q_p', 'Mean pressure [kPa]', 'Deviatoric stress [kPa]', Path(output_dir), savename=f'{base_name}_q_p', filetype=filetype, secondary_y_col=None, secondary_ylabel=None, averaged=averaged, average_window=average_window)
                 # Update combined plots for q-p plot
                 ax1.plot(df['peff_kpa'], df['q_kpa'], linestyle=line, label=specimen, color=col)
-                # add_plot_to_fig(df['peff_kpa'], df['q_kpa'], ax1, cols_scheme, cmap, norm, cval = ovv[colours_by].iloc[i], colour=col, linestyle=line, label=specimen)                    
             # q - axial strain plot
             if 'deplacement_mm' in df.columns:
                 if np.isnan(ovv.H0_mm.iloc[i])==False: # can compute axial strain
                     Update_df(df, 'eps_axial', np.array(df['deplacement_mm']/ovv.H0_mm.iloc[i], dtype=float), 2)
                     if 'effort_vertical_kn' in df.columns:
-                        save_line_plot(df, 'eps_axial', 'q_kpa', f'{base_name}-q_axial_strain', 'Axial Strain [-]', 'Deviatoric stress (kPa)', Path(output_dir), savename=f'{base_name}_q_axial_strain', filetype=filetype, averaged=averaged, average_window=average_window)
-                        #add_plot_to_fig(df['eps_axial'], df['q_kpa'], ax2, cols_scheme, cmap, norm, cval = ovv[colours_by].iloc[i], color=col, linestyle=line, label=specimen)
+                        if plot_individual_plots:
+                            save_line_plot(df, 'eps_axial', 'q_kpa', f'{base_name}-q_axial_strain', 'Axial Strain [-]', 'Deviatoric stress (kPa)', Path(output_dir), savename=f'{base_name}_q_axial_strain', filetype=filetype, averaged=averaged, average_window=average_window)
                         ax2.plot(df['eps_axial'], df['q_kpa'], linestyle=line, label=specimen, color=col)
             # Volumetric strain
             if 'volume' in df.columns and 'deplacement_mm' in df.columns:
                 if np.isnan(ovv.V0_mm3.iloc[i])==False: # can compute volumetric strain
                     Update_df(df, 'eps_vol', np.array((df['volume']-ovv.V0_mm3.iloc[i])/ovv.V0_mm3.iloc[i], dtype=float), 2)
-                    save_line_plot(df, 'eps_axial', 'eps_vol', f'{base_name}-axial_vol_strain', 'Axial Strain [-]', 'Volumetric strain [-]', Path(output_dir), savename=f'{base_name}_volumetric_axial_strain', filetype=filetype, averaged=averaged, average_window=average_window)
+                    if plot_individual_plots:
+                        save_line_plot(df, 'eps_axial', 'eps_vol', f'{base_name}-axial_vol_strain', 'Axial Strain [-]', 'Volumetric strain [-]', Path(output_dir), savename=f'{base_name}_volumetric_axial_strain', filetype=filetype, averaged=averaged, average_window=average_window)
                     ax3.plot(df['eps_axial'], df['eps_vol'], linestyle=line, label=specimen, color=col)
         else:   
             print(f'Specimen {specimen} is not valid according to the overview - skipping')
