@@ -14,8 +14,10 @@ from graph_parameters import Set_graph_params, linestyles, markers
 def analyse_triaxial_test(folder_files, filename, folder_results, filename_results, height0_mm, surface0_mm2, volume0_mm3, test_p0_kPa,
                             columns_in = ["deplacement_mm", "effort_vertical_kn", "pression_laterale_kpa", "volume"],
                             # columns_out = ["time_s", "displacement_mm", "vertical_force_kn", "confining_pressure_kpa"],
-                            window1 = 100, # size of the window for initial sliding mean
+                            window_avg = 100, # size of the window for initial sliding mean
                             coef_confing_pressure = 0.1, # coefficient to define section of test with correct confining pressure (between test_p0_kPa*coef_confing_pressure and test_p0_kPa/coef_confing_pressure)
+                            coef_vertical_force = 0.1, # coefficient to define section of test with plausible vertical force (< coef_vertical_force*max(effort_vertical_kn))
+                            filter_out_end_test = False,
                             debugging_mode = False):
     """
     This function analyses a .res triaxial test file and returns soil parameters and a clean version of the file in csv format
@@ -40,30 +42,57 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
 
     # Stage 2: sliding average of important data
     for column in columns_in:
-        df[column+"_avg"] = df[column].rolling(window=window1, min_periods=1).mean()
-    
+        df[column+"_avg"] = df[column].rolling(window=window_avg, min_periods=1).mean()
+
     # Stage 3 : find zero point in triaxial test from deviatoric stress
     Update_df(df, "eff_vert_diff", np.diff(df["effort_vertical_kn_avg"], prepend = 0.0)) #df["effort_vertical_kn_avg"].iloc[0]))
+    max_vertical_force = np.nanmax(df.effort_vertical_kn_avg)
+    # selection of df at correct pressure & low enough vertical force 
+    dftest = df[(df["pression_laterale_kpa"]>test_p0_kPa*(1-coef_confing_pressure))&(df["pression_laterale_kpa"]<test_p0_kPa*(1+coef_confing_pressure))&(df["effort_vertical_kn_avg"]<coef_vertical_force*max_vertical_force)]
     # Take earliest point above threshold as zero point
-    # threshold_start_shearing = np.nanmean(np.abs(df["eff_vert_diff"])), # threshold on vertical force to find zero point
-    df_testpressure = df[(df["pression_laterale_kpa"]>test_p0_kPa*(1-coef_confing_pressure))&(df["pression_laterale_kpa"]<test_p0_kPa*(1+coef_confing_pressure))] # selection of df at correct pressure
-    ind_start_shear = np.argmax(df_testpressure["eff_vert_diff"])+df_testpressure.index[0] # index of start of shearing phase (zero point) - add index of df_testpressure to get index in complete df
-
+    threshold_start_shearing = np.std(np.abs(dftest["eff_vert_diff"])), # threshold on vertical force to find zero point
+    ind_start_shear = dftest[dftest.eff_vert_diff>threshold_start_shearing].index[0]
+    #ind_start_shear = np.argmax(dftest["eff_vert_diff"])+dftest.index[0] # index of start of shearing phase (zero point) - add index of dftest to get index in complete df
     
+    # Stage 4: Identify any potential issues at the end of the test: unloading, bug, etc
+    nb_lines_df = df.shape[0]
+    dftest = df.iloc[int(0.9*nb_lines_df):, :] # keep only end of df
+    # Look for sudden changes in vertical force or abnormal confining pressure
+    dftest = dftest[(dftest["pression_laterale_kpa"]<test_p0_kPa*(1-coef_confing_pressure))|(dftest["pression_laterale_kpa"]>test_p0_kPa*(1+coef_confing_pressure))|(dftest.eff_vert_diff>threshold_start_shearing)]
+    if dftest.shape[0]>0 : # if need to eliminate end segment of triaxial test
+        ind_end_test = dftest.index[0]
+    else:
+        ind_end_test = df.index[-1] # take last value
+
+    # Stage 5: define an array with cleaned results
     outdf = pd.DataFrame({
         "time_s": np.array(df["temps_ecoule_s"].iloc[ind_start_shear:]-df["temps_ecoule_s"].iloc[ind_start_shear], dtype=float),
-        "displacement_m": np.array(df["deplacement_mm"].iloc[ind_start_shear:]-df["deplacement_mm"].iloc[ind_start_shear], dtype=float)*1e-3,
-        "vertical_force_N": np.array(df["effort_vertical_kn"].iloc[ind_start_shear:], dtype=float)*1e3,
-        "confining_pressure_Pa": np.array(df["pression_laterale_kpa"].iloc[ind_start_shear:], dtype=float)*1e3,
-        "axial_strain":np.array((df['deplacement_mm'].iloc[ind_start_shear:]-df['deplacement_mm'].iloc[ind_start_shear])/height0_mm, dtype=float),
-        "volumetric_strain":np.array((df['volume'].iloc[ind_start_shear:]-df['volume'].iloc[ind_start_shear]), dtype=float)/volume0_mm3,
-        "q_Pa": np.array((df["effort_vertical_kn"].iloc[ind_start_shear:])/(surface0_mm2/1e6), dtype=float)*1e3
+        "displacement_m": np.array(df["deplacement_mm_avg"].iloc[ind_start_shear:]-df["deplacement_mm_avg"].iloc[ind_start_shear], dtype=float)*1e-3,
+        "vertical_force_N": np.array(df["effort_vertical_kn_avg"].iloc[ind_start_shear:], dtype=float)*1e3,
+        "confining_pressure_Pa": np.array(df["pression_laterale_kpa_avg"].iloc[ind_start_shear:], dtype=float)*1e3,
+        "axial_strain":np.array((df['deplacement_mm_avg'].iloc[ind_start_shear:]-df['deplacement_mm_avg'].iloc[ind_start_shear])/height0_mm, dtype=float),
+        "volumetric_strain":np.array((df['volume_avg'].iloc[ind_start_shear:]-df['volume_avg'].iloc[ind_start_shear]), dtype=float)/volume0_mm3,
+        "q_Pa": np.array((df["effort_vertical_kn_avg"].iloc[ind_start_shear:])/(surface0_mm2/1e6), dtype=float)*1e3
     })
     # Add derivative columns
     Update_df(outdf, "sigv_Pa", np.array(outdf["q_Pa"]+outdf["confining_pressure_Pa"], dtype=float))  # 
     Update_df(outdf, "p_Pa", np.array((2*outdf["confining_pressure_Pa"]+outdf["sigv_Pa"])/3, dtype=float), 2)  # 
     
-    
+    # Stage 5 Analyse results to obtain soil mechanics parameters
+    # Peak resistance
+    indpeak = np.argmax(outdf.q_Pa)
+    qpeak = outdf["q_Pa"].iloc[indpeak]
+    ppeak = outdf["p_Pa"].iloc[indpeak]
+    # Residual/critical state resistance
+    qres = outdf["q_Pa"].iloc[ind_end_test-ind_start_shear]
+    pres = outdf["p_Pa"].iloc[ind_end_test-ind_start_shear]
+
+    # Stage 6 : remove end of experiments and save cleaned data file
+    if filter_out_end_test:
+        outdf = outdf[:ind_end_test, :]
+    outdf[::window_avg].to_csv(os.path.join(folder_results, f"{filename_results}"))
+
+    # Stage 7: if in debugging mode, plot graphs to show the cleaning process
     if debugging_mode:
         # add diff to df
         Update_df(outdf, "eff_vert_diff", np.diff(outdf["vertical_force_N"], prepend = 0.0)) #df["effort_vertical_kn_avg"].iloc[0]))
@@ -94,20 +123,27 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
         ax.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
         ax.grid(visible = True, which = "major", color = "grey")
         for i, column in enumerate(outdf.columns[1:]):  # Skip the first column (time_s)
-            ax.plot(indf["time_s"].iloc[::window1], indf[column].iloc[::window1], label = f"{column} - rough", linestyle = linestyles[1], marker = markers[i], color = colours[i], markevery = 0.1, alpha = 0.3)
-            ax.plot(outdf["time_s"].iloc[::window1], outdf[column].iloc[::window1], label = f"{column} - clean", linestyle = linestyles[0], marker = markers[i], color = colours[i], markevery = 0.1)
+            ax.plot(indf["time_s"].iloc[::window_avg], indf[column].iloc[::window_avg], label = f"{column} - rough", linestyle = linestyles[1], marker = markers[i], color = colours[i], markevery = 0.1, alpha = 0.3)
+            ax.plot(outdf["time_s"].iloc[::window_avg], outdf[column].iloc[::window_avg], label = f"{column} - clean", linestyle = linestyles[0], marker = markers[i], color = colours[i], markevery = 0.1)
         ax.legend()
         for i, couple in enumerate(plot_couples):
             fig, ax = plt.subplots(1,1, tight_layout=True, figsize = (16, 10))
             ax.set_xlabel(f"{couple[0]}")
             ax.set_ylabel(f"{couple[1]}")
-            ax.plot(indf[couple[0]].iloc[::window1], indf[couple[1]].iloc[::window1], label = f"rough", linestyle = linestyles[1], marker = markers[i], color = colours[i], markevery = 0.1, alpha = 0.3)
-            ax.plot(outdf[couple[0]].iloc[::window1], outdf[couple[1]].iloc[::window1], label = f"clean", linestyle = linestyles[0], marker = markers[i], color = colours[i], markevery = 0.1)
+            ax.plot(indf[couple[0]].iloc[::window_avg], indf[couple[1]].iloc[::window_avg], label = f"rough", linestyle = linestyles[1], marker = markers[i], color = colours[i], markevery = 0.1, alpha = 0.3)
+            ax.plot(outdf[couple[0]].iloc[::window_avg], outdf[couple[1]].iloc[::window_avg], label = f"clean", linestyle = linestyles[0], marker = markers[i], color = colours[i], markevery = 0.1)
             ax.legend()
         fig, ax = plt.subplots(1,1, tight_layout=True, figsize = (16, 10))
-        ax.set_xlabel("Axial strain [-]")
-        ax.set_ylabel("effort_vertical_kn")
-        #TODO plot effort_vertical_kn and compare to diff to check sense in the choice of start point
+        ax.set_xlabel("Time [s]")
+        ax.set_ylabel("Vertical force [N]")
+        ax.plot(df["temps_ecoule_s"], df["effort_vertical_kn"]*1e3, label = f"rough", linestyle = linestyles[1], marker = markers[1], color = colours[1], markevery = 0.1, alpha = 0.5)
+        ax.plot(df["temps_ecoule_s"].iloc[ind_start_shear]+outdf["time_s"], outdf["vertical_force_N"], label = f"cleaned", linestyle = linestyles[0], marker = markers[0], color = colours[0], markevery = 0.1, alpha = 0.5)
+        ax.axvline(df.temps_ecoule_s.iloc[ind_start_shear], color = "black", alpha = 0.6)
+        ax.legend()
+        ax2 = ax.twinx()
+        ax2.plot(df["temps_ecoule_s"].iloc[::10], df["eff_vert_diff"].iloc[::10], color = colours[2], label = "eff_vert_diff", alpha = 0.3)
+        ax2.legend()
         plt.show()
-        plt.close()
-    pass
+        plt.close("all")
+    
+    return qpeak, ppeak, qres, pres
