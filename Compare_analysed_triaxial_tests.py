@@ -19,12 +19,13 @@ def Compare_triaxial_results(ovv: pd.DataFrame, folder_root_files: str, filename
                           filetype: str = 'png', 
                           font: str = "Times New Roman", 
                           figsize: tuple = (10, 6), 
-                          averaged: bool = False, 
-                          average_window: int = 10, 
+                          fontsize_labels = 14,
+                          buffer_labelpo = 0.05,
                           filename_root: str = "default",
                           colours_by: str = "SampleID",
                           linestyles_by: str = "SampleId",
-                          plot_individual_plots: bool = True):
+                          pressure_units = "Pa"
+                          ):
     """
     Compares the triaxial tests contained in the dataframe. Input parameters:\n
     - ovv: pandas dataframe containing input data for the analysis\n
@@ -37,17 +38,32 @@ def Compare_triaxial_results(ovv: pd.DataFrame, folder_root_files: str, filename
     #PLot figure
     Set_graph_params()
     mpl.rc('font',family=font)
-    
+    bbox_labels = dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.5)
+
+    # Define conversion ratios for pressures
+    if pressure_units=="Pa":
+        prat = 1.
+    elif pressure_units=="kPa":
+        prat = 1.0e3
+    elif pressure_units=="bar":
+        prat = 1.0e5
+    elif pressure_units=="MPa":
+        prat = 1.0e6
+    else:
+        print("Did not recognise required pressure unit. Must be one of ['Pa', 'kPa', 'bar', 'MPa']")
+        prat = 1.
+        pressure_units=="Pa" # consider it as default condition
+
     # Fig 1: p-q plot
     fig1, ax1 = plt.subplots(1,1, tight_layout=True, figsize = figsize)
-    ax1.set_xlabel("Mean pressure [kPa]")
-    ax1.set_ylabel("Deviatoric stress [kPa]")
+    ax1.set_xlabel(f"Mean pressure [{pressure_units}]")
+    ax1.set_ylabel(f"Deviatoric stress [{pressure_units}]")
     ax1.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
     ax1.grid(visible = True, which = "major", color = "grey")
     # Fig 2: q - axial strain plot
     fig2, ax2 = plt.subplots(1,1, tight_layout=True, figsize = figsize)
     ax2.set_xlabel("Axial strain [-]")
-    ax2.set_ylabel("Deviatoric stress [kPa]")
+    ax2.set_ylabel(f"Deviatoric stress [{pressure_units}]")
     ax2.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
     ax2.grid(visible = True, which = "major", color = "grey")
     # Fig 3 axial strain - volumeric strain plot
@@ -56,6 +72,12 @@ def Compare_triaxial_results(ovv: pd.DataFrame, folder_root_files: str, filename
     ax3.set_ylabel("Volumetric strain [-]")
     ax3.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
     ax3.grid(visible = True, which = "major", color = "grey")
+    # Fig 4: confining pressure - axial strain plot
+    fig4, ax4 = plt.subplots(1,1, tight_layout=True, figsize = figsize)
+    ax4.set_xlabel("Axial strain [-]")
+    ax4.set_ylabel(f"Confining pressure [{pressure_units}]")
+    ax4.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
+    ax4.grid(visible = True, which = "major", color = "grey")
     
     # define colouring and linestyle scheme
     if colours_by in ovv.columns: # meaningful instruction for line colour
@@ -67,7 +89,7 @@ def Compare_triaxial_results(ovv: pd.DataFrame, folder_root_files: str, filename
             cols_scheme = "list"
         else: # continuous variable -> use continuous colour scheme
             #set reused color norm for initial density index
-            norm = PowerNorm(gamma=1., vmin = np.nanmin(ovv[colours_by]), vmax = np.nanmax(ovv[colours_by]), clip = True)
+            norm = PowerNorm(gamma=1., vmin = np.nanmin(ovv[colours_by]), vmax = np.nanmax(ovv[colours_by]), clip = False)
             sm = plt.cm.ScalarMappable(cmap="coolwarm_r", norm=norm)
             sm.set_array([]) 
             cmap = plt.cm.coolwarm_r
@@ -76,7 +98,7 @@ def Compare_triaxial_results(ovv: pd.DataFrame, folder_root_files: str, filename
         cols_scheme = "default"
     # Initilise linestyle definition scheme
     if linestyles_by in ovv.columns: # meaningful instruction for line colour
-        if ovv[linestyles_by].dtype == str: # categorical variable -> use colorblind palette
+        if ovv[linestyles_by].dtype in [str, object]: # categorical variable -> use colorblind palette
             countlines = 0 # initialise a counter to keep track of number of colours used 
             used_lines = [] # keep track of categories already assigned a colour
             ovv.sort_values(by = linestyles_by, ascending=True, inplace=True) # sort 
@@ -86,111 +108,102 @@ def Compare_triaxial_results(ovv: pd.DataFrame, folder_root_files: str, filename
             linestyles_by = None
             lines_scheme = "default"
 
+    # Declare dictionnary and arrays to store legend and textboxes
+    linestyle_legend = {}
+    text_data_ax1 = []
+    text_data_ax2 = []
+    text_data_ax3 = []
+    text_data_ax4 = []
+
     if cols_scheme == "palette":
         ax1.figure.colorbar(sm, label = f"{colours_by}", ax=ax1)
         ax2.figure.colorbar(sm, label = f"{colours_by}", ax=ax2)
         ax3.figure.colorbar(sm, label = f"{colours_by}", ax=ax3)
+        ax4.figure.colorbar(sm, label = f"{colours_by}", ax=ax4)
 
+    # Filter database before plotting
+    ovv = ovv[(ovv.Plot)&(ovv[filename_column].isna()==False)]
     # Go through database
     for i, specimen in enumerate(ovv.SampleID):
-
         print(f"Plotting specimen {specimen} ({i+1}/{ovv.shape[0]})")
+        folder_files = os.path.join(folder_root_files, f"{ovv.Dataset.iloc[i]}\\{ovv.Horizon.iloc[i]}")
+        res_file = os.path.join(folder_files, ovv[filename_column].iloc[i])
+        df = pd.read_csv(res_file)
+        # drop lines with only nan
+        df.dropna(how = "all", inplace=True)
+        # Convention for naming result files
+        if filename_root != "default":
+            base_name = f"{filename_root}_{specimen}" # use this root for naming files instead of sample id
+        else:
+            base_name = specimen
+
+        # Configure plotting conditions for all composed figures
+        if cols_scheme == "list":
+            if ovv[colours_by].iloc[i] not in used_cols:
+                countcols += 1
+                used_cols.append(ovv[colours_by].iloc[i])
+            col = colours[countcols-1]
+        elif cols_scheme == "palette":
+            col = cmap(norm(ovv[colours_by].iloc[i]))
+        elif cols_scheme == "default":
+            col = colours[i]
+        else:
+            print("Colour scheme not recognised - using default colour")
+            col = "black"
+        if lines_scheme == "list":  # lines function with categorical variable
+            if ovv[linestyles_by].iloc[i] not in used_lines:
+                countlines += 1
+                used_lines.append(ovv[linestyles_by].iloc[i])
+            line = linestyles[countlines-1]
+            linestyle_legend[ovv[linestyles_by].iloc[i]] = line
+        elif lines_scheme == "default":
+            line = linestyles[i]
+        else:
+            print("Line style scheme not recognised - using default line style")
+            line = linestyles[0]
+
+        # Plot figures specific to triaxial tests
         
-        # Check that test indicated as valid in ovv
-        if ovv.Plot.iloc[i]:
-            # ovv_specimen = ovv[ovv.SampleID == specimen] # selection of df
-            res_file = os.path.join(folder_files, ovv.Filename.iloc[i])
-            parser = argparse.ArgumentParser(description='Plot soil triaxial test results from a .res file.')
-            parser.add_argument('--res-file', help='Path to the .res file containing the data.')
-            parser.add_argument('--output-dir', help='Directory where plots will be saved.')
-            args, _ = parser.parse_known_args()
-
-            res_file = res_file or args.res_file
-            output_dir = output_dir or args.output_dir
-            if not res_file or not output_dir:
-                res_file, output_dir = prompt_for_paths()
-            df = read_res_file(res_file)
-
-            if filename_root != "default":
-                base_name = f"{filename_root}_{specimen}" # use this root for naming files instead of sample id
-            else:
-                base_name = specimen
-
-            # check if problem with column names
-            # Check vertical force
-            if "effort_vertical_1_kn" in df.columns and "effort_vertical_kn" not in df.columns:
-                df.rename(columns={"effort_vertical_1_kn": "effort_vertical_kn"}, inplace=True)
-            # Check lateral pressure
-            if "pression_laterale_1_mpa" in df.columns:
-                df.rename(columns={"pression_laterale_1_mpa": "pression_laterale_kpa"}, inplace=True)
-                df["pression_laterale_kpa"] = df["pression_laterale_kpa"]*1e3 # Convert lateral pressure to kPa
-            elif "pression_laterale_mpa" in df.columns:
-                df.rename(columns={"pression_laterale_mpa": "pression_laterale_kpa"}, inplace=True)
-                df["pression_laterale_kpa"] = df["pression_laterale_kpa"]*1e3 # Convert lateral pressure to kPa
-            else:
-                print(f"No lateral pressure column found in {res_file}")
-            
-            if plot_individual_plots:
-                plot_test_results(df, output_dir, base_name, filetype=filetype, averaged=averaged, average_window=average_window)
-
-            # Configure plotting conditions for all composed figures
-            if cols_scheme == "list":
-                if ovv[colours_by].iloc[i] not in used_cols:
-                    countcols += 1
-                    used_cols.append(ovv[colours_by].iloc[i])
-                col = colours[countcols-1]
-            elif cols_scheme == "palette":
-                col = cmap(norm(ovv[colours_by].iloc[i]))
-            elif cols_scheme == "default":
-                col = colours[i]
-            else:
-                print("Colour scheme not recognised - using default colour")
-                col = "black"
-            if lines_scheme == "list":  # lines function with categorical variable
-                if ovv[linestyles_by].iloc[i] not in used_lines:
-                    countlines += 1
-                    used_lines.append(ovv[linestyles_by].iloc[i])
-                line = linestyles[countlines-1]
-            elif lines_scheme == "default":
-                line = linestyles[i]
-            else:
-                print("Line style scheme not recognised - using default line style")
-                line = linestyles[0]
-
-
-            # Plot figures specific to triaxial tests
-            # q - p plot
-            if 'effort_vertical_kn' in df.columns and 'pression_laterale_kpa' in df.columns:
-                Update_df(df, "q_kpa", np.array((df["effort_vertical_kn"]-df["effort_vertical_kn"].iloc[0])/(ovv.S0_mm2.iloc[i]/1e6), dtype=float), 2)  # 
-                Update_df(df, "sigv_kpa", np.array(df["q_kpa"]+df["pression_laterale_kpa"], dtype=float), 2)  # 
-                Update_df(df, "peff_kpa", np.array((2*df["pression_laterale_kpa"]+df["sigv_kpa"])/3, dtype=float), 2)  # 
-                if plot_individual_plots: # plot individual q-p plot for each test
-                    save_line_plot(df, 'peff_kpa', 'q_kpa', f'{base_name}-q_p', 'Mean pressure [kPa]', 'Deviatoric stress [kPa]', Path(output_dir), savename=f'{base_name}_q_p', filetype=filetype, secondary_y_col=None, secondary_ylabel=None, averaged=averaged, average_window=average_window)
-                # Update combined plots for q-p plot
-                ax1.plot(df['peff_kpa'], df['q_kpa'], linestyle=line, label=specimen, color=col)
-            # q - axial strain plot
-            if 'deplacement_mm' in df.columns:
-                if np.isnan(ovv.H0_mm.iloc[i])==False: # can compute axial strain
-                    Update_df(df, 'eps_axial', np.array(df['deplacement_mm']/ovv.H0_mm.iloc[i], dtype=float), 2)
-                    if 'effort_vertical_kn' in df.columns:
-                        if plot_individual_plots:
-                            save_line_plot(df, 'eps_axial', 'q_kpa', f'{base_name}-q_axial_strain', 'Axial Strain [-]', 'Deviatoric stress (kPa)', Path(output_dir), savename=f'{base_name}_q_axial_strain', filetype=filetype, averaged=averaged, average_window=average_window)
-                        ax2.plot(df['eps_axial'], df['q_kpa'], linestyle=line, label=specimen, color=col)
-            # Volumetric strain
-            if 'volume' in df.columns and 'deplacement_mm' in df.columns:
-                if np.isnan(ovv.V0_mm3.iloc[i])==False: # can compute volumetric strain
-                    Update_df(df, 'eps_vol', np.array((df['volume']-ovv.V0_mm3.iloc[i])/ovv.V0_mm3.iloc[i], dtype=float), 2)
-                    if plot_individual_plots:
-                        save_line_plot(df, 'eps_axial', 'eps_vol', f'{base_name}-axial_vol_strain', 'Axial Strain [-]', 'Volumetric strain [-]', Path(output_dir), savename=f'{base_name}_volumetric_axial_strain', filetype=filetype, averaged=averaged, average_window=average_window)
-                    ax3.plot(df['eps_axial'], df['eps_vol'], linestyle=line, label=specimen, color=col)
-        else:   
-            print(f'Specimen {specimen} is not valid according to the overview - skipping')
+        # q - p plot
+        ax1.plot(df['p_Pa']/prat, df['q_Pa']/prat, linestyle=line, color=col)
+        text_data_ax1.append((df['p_Pa'].iloc[-1]/prat, df['q_Pa'].iloc[-1]/prat, specimen, col))
+        # q - axial strain plot
+        ax2.plot(df['axial_strain'], df['q_Pa']/prat, linestyle=line, color=col)
+        text_data_ax2.append((df['axial_strain'].iloc[-1], df['q_Pa'].iloc[-1]/prat, specimen, col))
+        # Volumetric strain
+        ax3.plot(df['axial_strain'], df['volumetric_strain'], linestyle=line, color=col)
+        text_data_ax3.append((df['axial_strain'].iloc[-1], df['volumetric_strain'].iloc[-1], specimen, col))
+        # Confining pressure
+        ax4.plot(df['axial_strain'], df['confining_pressure_Pa'], linestyle=line, color=col)
+        text_data_ax4.append((df['axial_strain'].iloc[-1], df['confining_pressure_Pa'].iloc[-1], specimen, col))
+        
+    # Add text labels with clipping to axis bounds
+    for x, y, spec, col in text_data_ax1:
+        x_clipped = np.clip(x, (1+buffer_labelpo)*ax1.get_xlim()[0], (1-buffer_labelpo)*ax1.get_xlim()[1])
+        y_clipped = np.clip(y, (1+buffer_labelpo)*ax1.get_ylim()[0], (1-buffer_labelpo)*ax1.get_ylim()[1])
+        ax1.text(x_clipped, y_clipped, spec, color=col, fontsize=fontsize_labels, ha='center', va='center', bbox=bbox_labels)
+    for x, y, spec, col in text_data_ax2:
+        x_clipped = np.clip(x, (1+buffer_labelpo)*ax2.get_xlim()[0], (1-buffer_labelpo)*ax2.get_xlim()[1])
+        y_clipped = np.clip(y, (1+buffer_labelpo)*ax2.get_ylim()[0], (1-buffer_labelpo)*ax2.get_ylim()[1])
+        ax2.text(x_clipped, y_clipped, spec, color=col, fontsize=fontsize_labels, ha='center', va='center', bbox=bbox_labels)
+    for x, y, spec, col in text_data_ax3:
+        x_clipped = np.clip(x, (1+buffer_labelpo)*ax3.get_xlim()[0], (1-buffer_labelpo)*ax3.get_xlim()[1])
+        y_clipped = np.clip(y, (1+buffer_labelpo)*ax3.get_ylim()[0], (1-buffer_labelpo)*ax3.get_ylim()[1])
+        ax3.text(x_clipped, y_clipped, spec, color=col, fontsize=fontsize_labels, ha='center', va='center', bbox=bbox_labels)
+    for x, y, spec, col in text_data_ax4:
+        x_clipped = np.clip(x, (1+buffer_labelpo)*ax4.get_xlim()[0], (1-buffer_labelpo)*ax4.get_xlim()[1])
+        y_clipped = np.clip(y, (1+buffer_labelpo)*ax4.get_ylim()[0], (1-buffer_labelpo)*ax4.get_ylim()[1])
+        ax4.text(x_clipped, y_clipped, spec, color=col, fontsize=fontsize_labels, ha='center', va='center', bbox=bbox_labels)
     
     # Finalise and save figures
-    ax1.legend(loc='best')
+    if lines_scheme == "list":
+        handles = [plt.Line2D([0], [0], linestyle=ls, color='black', label=val) for val, ls in linestyle_legend.items()]
+        ax1.legend(handles=handles, loc='best', title=linestyles_by)
+        ax2.legend(handles=handles, loc='best', title=linestyles_by)
+        ax3.legend(handles=handles, loc='best', title=linestyles_by)
+        ax4.legend(handles=handles, loc='best', title=linestyles_by)
     fig1.savefig(os.path.join(output_dir, f"{filename_root}_q_p.{filetype}"), dpi=200)
-    ax2.legend(loc='best') 
     fig2.savefig(os.path.join(output_dir, f"{filename_root}_q_axial_strain.{filetype}"), dpi=200)
-    ax3.legend(loc='best')
-    fig3.savefig(os.path.join(output_dir, f"{filename_root}_axial_volumetric_strain.{filetype}"), dpi=200)
+    fig3.savefig(os.path.join(output_dir, f"{filename_root}_volumetric_axial_strain.{filetype}"), dpi=200)
+    fig4.savefig(os.path.join(output_dir, f"{filename_root}_pconf_axial_strain.{filetype}"), dpi=200)
     plt.close()
