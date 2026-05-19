@@ -97,9 +97,6 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
     # Residual/critical state resistance
     qres = outdf["q_Pa"].iloc[ind_end_test-ind_start_shear]
     pres = outdf["p_Pa"].iloc[ind_end_test-ind_start_shear]
-    
-    eps_axi_peak = outdf["axial_strain"].iloc[indpeak]
-    eps_vol_peak = outdf["volumetric_strain"].iloc[indpeak]
 
     # Stage 6 : remove end of experiments and save cleaned data file
     if filter_out_end_test:
@@ -160,4 +157,4 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
         plt.show()
         plt.close("all")
     
-    return qpeak, ppeak, qres, pres, eps_axi_peak, eps_vol_peak
+    return qpeak, ppeak, qres, pres
