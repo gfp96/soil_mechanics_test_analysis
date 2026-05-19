@@ -82,25 +82,32 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
         "vertical_force_N": np.array(df["effort_vertical_kn_avg"].iloc[ind_start_shear:], dtype=float)*1e3,
         "confining_pressure_Pa": np.array(df["pression_laterale_kpa_avg"].iloc[ind_start_shear:], dtype=float)*1e3,
         "axial_strain":np.array((df['deplacement_mm_avg'].iloc[ind_start_shear:]-df['deplacement_mm_avg'].iloc[ind_start_shear])/height0_mm, dtype=float),
-        "volumetric_strain":np.array((df['volume_avg'].iloc[ind_start_shear:]-df['volume_avg'].iloc[ind_start_shear]), dtype=float)/volume0_mm3,
-        "q_Pa": np.array((df["effort_vertical_kn_avg"].iloc[ind_start_shear:])/(surface0_mm2/1e6), dtype=float)*1e3
+        "volumetric_strain":np.array((df['volume_avg'].iloc[ind_start_shear:]-df['volume_avg'].iloc[ind_start_shear]), dtype=float)/volume0_mm3
     })
+    # Compute equivalent surface for vertical stress corrections
+    Sequivs = np.array((1-outdf["volumetric_strain"])*volume0_mm3/((1-outdf["axial_strain"])*height0_mm), dtype = float) # in mm²
+    Update_df(outdf, "q_Pa_uncorrected", np.array((df["effort_vertical_kn_avg"].iloc[ind_start_shear:])/(surface0_mm2/1e6), dtype=float)*1e3) # no correction for changing surface
+    Update_df(outdf, "q_Pa", np.array((df["effort_vertical_kn_avg"].iloc[ind_start_shear:]), dtype=float)*1e3/(Sequivs/1e6)) # corrected qPa
     # Add derivative columns
     Update_df(outdf, "sigv_Pa", np.array(outdf["q_Pa"]+outdf["confining_pressure_Pa"], dtype=float))  # 
     Update_df(outdf, "p_Pa", np.array((2*outdf["confining_pressure_Pa"]+outdf["sigv_Pa"])/3, dtype=float), 2)  # 
+    # Add column for validity of data points
+    Update_df(outdf, "Valid", True, 1) # default all points as true
+    
+
     
     # Stage 5 Analyse results to obtain soil mechanics parameters
     # Peak resistance
     indpeak = np.argmax(outdf.q_Pa)
     qpeak = outdf["q_Pa"].iloc[indpeak]
     ppeak = outdf["p_Pa"].iloc[indpeak]
+    # Strain at peak
+    eps_axi_peak = outdf["axial_strain"].iloc[indpeak]
+    eps_vol_peak = outdf["volumetric_strain"].iloc[indpeak]
     # Residual/critical state resistance
     qres = outdf["q_Pa"].iloc[ind_end_test-ind_start_shear]
     pres = outdf["p_Pa"].iloc[ind_end_test-ind_start_shear]
     
-    eps_axi_peak = outdf["axial_strain"].iloc[indpeak]
-    eps_vol_peak = outdf["volumetric_strain"].iloc[indpeak]
-
     # Stage 6 : remove end of experiments and save cleaned data file
     if filter_out_end_test:
         outdf = outdf[:ind_end_test, :]

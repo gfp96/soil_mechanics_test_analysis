@@ -125,12 +125,16 @@ def Compare_triaxial_results(ovv: pd.DataFrame, folder_root_files: str, filename
     ovv = ovv[(ovv.Plot)&(ovv[filename_column].isna()==False)]
     # Go through database
     for i, specimen in enumerate(ovv.SampleID):
+        # extract data
         print(f"Plotting specimen {specimen} ({i+1}/{ovv.shape[0]})")
         folder_files = os.path.join(folder_root_files, f"{ovv.Dataset.iloc[i]}\\{ovv.Horizon.iloc[i]}")
         res_file = os.path.join(folder_files, ovv[filename_column].iloc[i])
         df = pd.read_csv(res_file)
         # drop lines with only nan
         df.dropna(how = "all", inplace=True)
+        # drop lines indicated as False
+        if "Valid" in df.columns: # check if the Valid column has been added to the file
+            df = df[df.Valid]
         # Convention for naming result files
         if filename_root != "default":
             base_name = f"{filename_root}_{specimen}" # use this root for naming files instead of sample id
