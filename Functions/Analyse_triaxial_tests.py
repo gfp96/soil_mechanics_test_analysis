@@ -11,7 +11,7 @@ from Plot_rough_triaxial_tests import read_res_file, get_best_x_column
 from General_functions import Update_df, Ensure_dir
 from graph_parameters import Set_graph_params, linestyles, markers
 
-def analyse_triaxial_test(folder_files, filename, folder_results, filename_results, height0_mm, surface0_mm2, volume0_mm3, test_p0_kPa,
+def analyse_triaxial_test(folder_files, filename, folder_results, filename_results, height0_mm, surface0_mm2, volume0_mm3, test_p0_kPa, diam_piston_mm,
                             columns_in = ["deplacement_mm", "effort_vertical_kn", "pression_laterale_kpa", "volume"],
                             absolute_confining_pressure = False, # confining pressure is in absolute pressure
                             zero_vertical_force = False, # need to zero values
@@ -81,9 +81,11 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
         "displacement_m": np.array(df["deplacement_mm_avg"].iloc[ind_start_shear:]-df["deplacement_mm_avg"].iloc[ind_start_shear], dtype=float)*1e-3,
         "vertical_force_N": np.array(df["effort_vertical_kn_avg"].iloc[ind_start_shear:], dtype=float)*1e3,
         "confining_pressure_Pa": np.array(df["pression_laterale_kpa_avg"].iloc[ind_start_shear:], dtype=float)*1e3,
-        "axial_strain":np.array((df['deplacement_mm_avg'].iloc[ind_start_shear:]-df['deplacement_mm_avg'].iloc[ind_start_shear])/height0_mm, dtype=float),
-        "volumetric_strain":np.array((df['volume_avg'].iloc[ind_start_shear:]-df['volume_avg'].iloc[ind_start_shear]), dtype=float)/volume0_mm3
+        "axial_strain":np.array((df['deplacement_mm_avg'].iloc[ind_start_shear:]-df['deplacement_mm_avg'].iloc[ind_start_shear])/height0_mm, dtype=float)
     })
+    # Compute volumetric strain with correction for change in piston penetration volume
+    piston_volumes = outdf["axial_strain"]*height0_mm*np.pi*diam_piston_mm**2/4 # compute change in intruding piston volume in mm
+    Update_df(outdf, "volumetric_strain", (np.array((df['volume_avg'].iloc[ind_start_shear:]-df['volume_avg'].iloc[ind_start_shear]), dtype=float)-piston_volumes)/volume0_mm3)
     # Compute equivalent surface for vertical stress corrections
     Sequivs = np.array((1-outdf["volumetric_strain"])*volume0_mm3/((1-outdf["axial_strain"])*height0_mm), dtype = float) # in mm²
     Update_df(outdf, "q_Pa_uncorrected", np.array((df["effort_vertical_kn_avg"].iloc[ind_start_shear:])/(surface0_mm2/1e6), dtype=float)*1e3) # no correction for changing surface
@@ -125,7 +127,8 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
             "confining_pressure_Pa": np.array(df["pression_laterale_kpa"], dtype=float)*1e3,
             "axial_strain":np.array((df['deplacement_mm'])/height0_mm, dtype=float),
             "volumetric_strain":np.array((df['volume']), dtype=float)/volume0_mm3,
-            "q_Pa": np.array((df["effort_vertical_kn"])/(surface0_mm2/1e6), dtype=float)*1e3
+            "q_Pa": np.array((df["effort_vertical_kn"])/(surface0_mm2/1e6), dtype=float)*1e3,
+            "q_Pa_uncorrected": np.array((df["effort_vertical_kn"])/(surface0_mm2/1e6), dtype=float)*1e3 # no correction in rough in data
         })
         # Add derivative columns
         Update_df(indf, "eff_vert_diff", np.diff(indf["vertical_force_N"], prepend = 0.0)) #df["effort_vertical_kn_avg"].iloc[0]))
@@ -143,7 +146,7 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
         ax.set_ylabel("Measured value")
         ax.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
         ax.grid(visible = True, which = "major", color = "grey")
-        for i, column in enumerate(outdf.columns[1:]):  # Skip the first column (time_s)
+        for i, column in enumerate(outdf.columns[2:]):  # Skip the first column (time_s) and second (Valid)
             ax.plot(indf["xval"].iloc[::window_avg], indf[column].iloc[::window_avg], label = f"{column} - rough", linestyle = linestyles[1], marker = markers[i], color = colours[i], markevery = 0.1, alpha = 0.3)
             ax.plot(outdf["xval"].iloc[::window_avg], outdf[column].iloc[::window_avg], label = f"{column} - clean", linestyle = linestyles[0], marker = markers[i], color = colours[i], markevery = 0.1)
         ax.legend()
