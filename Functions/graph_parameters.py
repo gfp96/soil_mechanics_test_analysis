@@ -11,7 +11,7 @@ from collections import OrderedDict
 
 
 def Set_graph_params():
-    graph_font = {'family': 'DejaVu Sans',
+    graph_font = {'family': 'Times New Roman',
                   'weight': 'normal',
                   'size': 18}
     plt.rcParams['figure.figsize'] = [16, 10]

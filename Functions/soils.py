@@ -6,17 +6,23 @@ Created on Thu Oct 14 14:41:16 2021
 """
 
 # File containing soil class and sub classes for different soils
-from altair import value
 import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib as mpl
+import seaborn as sns
+import pandas as pd
+import os
+import sys
+from graph_parameters import Set_graph_params, linestyles, markers
+
 # ---------------------------- Soil Class---------------------------------------
 
 
 class Soil:
     """ Defines general properties of ss"""
 
-    def __init__(s, name, Id):
+    def __init__(s, name):
         s.name = name
-        s.Id=Id
 
     def Reset(s):
         s.Id = 10000.0  # density index
@@ -558,6 +564,71 @@ class Soil:
             mini = np.nanmin(values, axis = 0)
             maxi = np.nanmax(values, axis = 0)
             return value, mini, maxi
+    
+    def get_factor_from_length_unit(s, unit):
+        """
+        returns the ratio between this unit and SI (m)
+        """
+        # check that input can be understood
+        try:
+            unit in ["m", "mm", "µm", "nm"]
+        except:
+            print("Please define input and output units from the following list: m, mm, µm, nm")
+        # define ratio
+        if unit=="m":
+            rat = 1.0
+        elif unit=="mm":
+            rat = 1e-3
+        elif unit=="µm":
+            rat = 1e-6
+        elif unit=="nm":
+            rat = 1e-9
+        return rat
+
+    def plot_granulometry(s, input_file, input_sheet, output_file, ftype = ".pdf", unit_input = "µm", unit_output = "µm", figsize = (10, 6), font= "Times New Roman"):
+        """
+        Plot granulometric curves from final results stored in compatible excel file
+        """
+        input_rat = s.get_factor_from_length_unit(unit_input)
+        output_rat = s.get_factor_from_length_unit(unit_output)
+        # define graph
+        Set_graph_params()
+        mpl.rc('font',family=font)
+        # Cumulative granulometry
+        fig1, ax1 = plt.subplots(1,1, tight_layout=True, figsize = figsize)
+        ax1.set_xlabel(f"Sieve diameter [{unit_output}]")
+        ax1.set_ylabel("Cumulated passing [%]")
+        ax1.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
+        ax1.grid(visible = True, which = "major", color = "grey")
+        ax1.set_xscale("log")
+        # Non cumulative granulometry
+        fig2, ax2 = plt.subplots(1,1, tight_layout=True, figsize = figsize)
+        ax2.set_xlabel(f"Sieve diameter [{unit_output}]")
+        ax2.set_ylabel("Passing [%]")
+        ax2.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
+        ax2.grid(visible = True, which = "major", color = "grey")
+        ax2.set_xscale("log")
+        # Extract results
+        df = pd.read_excel(input_file, sheet_name=input_sheet)
+        colours = sns.color_palette("colorblind", df.shape[1], as_cmap=False)  # set color scheme
+        xs = df.iloc[:, 0]*input_rat/output_rat
+        for i, colname in enumerate(df.columns[1:]):
+            total_mass = df[colname].sum()
+            fractions = df[colname]/total_mass*100
+            cumsum = df[colname].cumsum()/total_mass*100
+            ax1.plot(xs, cumsum, color=colours[i], linestyle=linestyles[i], marker = markers[i], markersize = 10, label = colname)
+            #ax1.scatter(xs, cumsum, color=colours[i], marker=markers[i])
+            ax2.plot(xs, fractions, color=colours[i], linestyle=linestyles[i], marker = markers[i], markersize = 10, label = colname)
+            #ax2.scatter(xs, fractions, color=colours[i], marker=markers[i])
+        ax1.legend()
+        ax2.legend()
+        fig1.savefig(f"{output_file}_cumulative.{ftype}", transparent=True)
+        fig2.savefig(f"{output_file}_discrete.{ftype}", transparent=True)
+
+        
+
+        
+
 
 # ---------------------------- Clay class---------------------------------------
 class Clay(Soil):
