@@ -34,9 +34,9 @@ def calculate_soil_properties(fileloc, filename, sheetname):
         else: # no duplicate sample id, can analyse file
             if linedf.Dataset.item() == "Tenerife":
                 # Declare class instance for Tenerife volcanic clay
-                s = Tenerife_volcanic_clay(sampleid, -1)
+                s = Tenerife_volcanic_clay(sampleid)
             else: # default soil class
-                s = Soil(sampleid, -1)
+                s = Soil(sampleid)
             
             # Retrieve basics soil parameters from df
             mass_w = linedf.mapp0_g.item()-linedf.mdf_g.item()  # mass of water in sample [g]
