@@ -10,9 +10,7 @@ from matplotlib import pyplot as plt
 from matplotlib.colors import LogNorm, PowerNorm
 import seaborn as sns
 from itertools import cycle
-sys.path.append("03_lab_management\Python_soil_analysis\Functions")  
-from General_functions import Update_df, Ensure_dir
-from graph_parameters import Set_graph_params, linestyles, markers
+from gfp_prog_tools import Update_df, Ensure_dir, Set_graph_params, Wrap_linestyle, Wrap_marker
 
 
 
@@ -321,12 +319,12 @@ def plot_triaxial_results(ovv: pd.DataFrame, folder_files: str,
             if ovv[linestyles_by].iloc[i] not in used_lines:
                 countlines += 1
                 used_lines.append(ovv[linestyles_by].iloc[i])
-            line = linestyles[countlines-1]
+            line = Wrap_linestyle(countlines-1)
         elif lines_scheme == "default":
-            line = linestyles[i]
+            line = Wrap_linestyle(i)
         else:
             print("Line style scheme not recognised - using default line style")
-            line = linestyles[0]
+            line = Wrap_linestyle(0)
 
 
         # Plot figures specific to triaxial tests

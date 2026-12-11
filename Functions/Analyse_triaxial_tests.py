@@ -8,8 +8,7 @@ from matplotlib.colors import LogNorm, PowerNorm
 import seaborn as sns
 sys.path.append("03_lab_management\Python_soil_analysis\Functions")
 from Plot_rough_triaxial_tests import read_res_file, get_best_x_column
-from General_functions import Update_df, Ensure_dir
-from graph_parameters import Set_graph_params, linestyles, markers
+from gfp_prog_tools import Update_df, Ensure_dir, Set_graph_params, Wrap_linestyle, Wrap_marker
 
 def analyse_triaxial_test(folder_files, filename, folder_results, filename_results, height0_mm, surface0_mm2, volume0_mm3, test_p0_kPa, diam_piston_mm,
                             columns_in = ["deplacement_mm", "effort_vertical_kn", "pression_laterale_kpa", "volume"],
@@ -147,21 +146,21 @@ def analyse_triaxial_test(folder_files, filename, folder_results, filename_resul
         ax.grid(visible=True, which='minor', color='lightgrey', linestyle='--')
         ax.grid(visible = True, which = "major", color = "grey")
         for i, column in enumerate(outdf.columns[2:]):  # Skip the first column (time_s) and second (Valid)
-            ax.plot(indf["xval"].iloc[::window_avg], indf[column].iloc[::window_avg], label = f"{column} - rough", linestyle = linestyles[1], marker = markers[i], color = colours[i], markevery = 0.1, alpha = 0.3)
-            ax.plot(outdf["xval"].iloc[::window_avg], outdf[column].iloc[::window_avg], label = f"{column} - clean", linestyle = linestyles[0], marker = markers[i], color = colours[i], markevery = 0.1)
+            ax.plot(indf["xval"].iloc[::window_avg], indf[column].iloc[::window_avg], label = f"{column} - rough", linestyle = Wrap_linestyle(1), marker = Wrap_marker(i), color = colours[i], markevery = 0.1, alpha = 0.3)
+            ax.plot(outdf["xval"].iloc[::window_avg], outdf[column].iloc[::window_avg], label = f"{column} - clean", linestyle = Wrap_linestyle(0), marker = Wrap_marker(i), color = colours[i], markevery = 0.1)
         ax.legend()
         for i, couple in enumerate(plot_couples):
             fig, ax = plt.subplots(1,1, tight_layout=True, figsize = (16, 10))
             ax.set_xlabel(f"{couple[0]}")
             ax.set_ylabel(f"{couple[1]}")
-            ax.plot(indf[couple[0]].iloc[::window_avg], indf[couple[1]].iloc[::window_avg], label = f"rough", linestyle = linestyles[1], marker = markers[i], color = colours[i], markevery = 0.1, alpha = 0.3)
-            ax.plot(outdf[couple[0]].iloc[::window_avg], outdf[couple[1]].iloc[::window_avg], label = f"clean", linestyle = linestyles[0], marker = markers[i], color = colours[i], markevery = 0.1)
+            ax.plot(indf[couple[0]].iloc[::window_avg], indf[couple[1]].iloc[::window_avg], label = f"rough", linestyle = Wrap_linestyle(1), marker = Wrap_marker(i), color = colours[i], markevery = 0.1, alpha = 0.3)
+            ax.plot(outdf[couple[0]].iloc[::window_avg], outdf[couple[1]].iloc[::window_avg], label = f"clean", linestyle = Wrap_linestyle(0), marker = Wrap_marker(i), color = colours[i], markevery = 0.1)
             ax.legend()
         fig, ax = plt.subplots(1,1, tight_layout=True, figsize = (16, 10))
         ax.set_xlabel("Time [s] or measurement count [-]")
         ax.set_ylabel("Vertical force [N]")
-        ax.plot(df[xcol], df["effort_vertical_kn"]*1e3, label = f"rough", linestyle = linestyles[1], marker = markers[1], color = colours[1], markevery = 0.1, alpha = 0.5)
-        ax.plot(df[xcol].iloc[ind_start_shear]+outdf["xval"], outdf["vertical_force_N"], label = f"cleaned", linestyle = linestyles[0], marker = markers[0], color = colours[0], markevery = 0.1, alpha = 0.5)
+        ax.plot(df[xcol], df["effort_vertical_kn"]*1e3, label = f"rough", linestyle = Wrap_linestyle(1), marker = Wrap_marker(1), color = colours[1], markevery = 0.1, alpha = 0.5)
+        ax.plot(df[xcol].iloc[ind_start_shear]+outdf["xval"], outdf["vertical_force_N"], label = f"cleaned", linestyle = Wrap_linestyle(0), marker = Wrap_marker(0), color = colours[0], markevery = 0.1, alpha = 0.5)
         ax.axvline(df[xcol].iloc[ind_start_shear], color = "black", alpha = 0.6)
         ax.legend()
         ax2 = ax.twinx()

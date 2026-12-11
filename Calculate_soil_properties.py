@@ -3,11 +3,9 @@ import sys
 import pandas as pd
 import numpy as np
 from matplotlib import pyplot as plt
-sys.path.append("/03_lab_management/Python_soil_analysis/Functions")  
-from General_functions import Update_df, Ensure_dir, dateparse
-from graph_parameters import Set_graph_params, linestyles, markers
-from soils import Soil, Clay, Tenerife_volcanic_clay
-from water_properties import Water
+from gfp_prog_tools import Update_df, Ensure_dir, dateparse
+from gfp_prog_tools.soils import Soil, Clay, Tenerife_volcanic_clay
+from gfp_prog_tools.water_properties import Water
 
 def calculate_soil_properties(fileloc, filename, sheetname):
     df = pd.read_excel(os.path.join(fileloc, filename), sheet_name=sheetname)

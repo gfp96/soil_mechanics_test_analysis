@@ -1,0 +1,7 @@
+numpy
+pandas
+scipy
+matplotlib
+seaborn
+openpyxl
+gfp_prog_tools @ git+https://github.com/gfp96/gfp_prog_tools.git@v0.6.0
